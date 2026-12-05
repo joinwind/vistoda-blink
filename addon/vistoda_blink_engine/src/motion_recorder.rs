@@ -31,7 +31,7 @@ pub async fn handle(engine: &EngineState, events: Vec<MotionEvent>) {
         let pause = Duration::from_secs(settings.cooldown_seconds.unwrap_or(0));
         let cooldown = &engine.motion().cooldown;
         if cooldown.resting(&camera.alias, pause, Instant::now()) {
-            tracing::debug!(camera = %camera.alias, "motion event during the recording pause");
+            tracing::info!(camera = %camera.alias, "motion event ignored: recording pause");
             continue;
         }
         let result = engine

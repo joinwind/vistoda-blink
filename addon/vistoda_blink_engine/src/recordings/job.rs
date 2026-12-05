@@ -28,6 +28,9 @@ impl RecordingManager {
                 _ => "upstream_failure",
             };
             manifest.fail(code);
+            if manifest.trigger.as_deref() == Some(super::motion::MOTION_TRIGGER) {
+                engine.motion().cooldown.failed(&manifest.camera);
+            }
         }
         if self.persist(&state).is_err() {
             tracing::error!(

@@ -21,6 +21,7 @@ const MAX_PICTURE_BYTES: usize = 4 * 1024 * 1024;
 const MAX_WAITING: usize = 8 * 1024;
 
 #[derive(Default)]
+#[allow(clippy::struct_excessive_bools)] // Independent facts about the stream.
 pub struct TsCleaner {
     partial: Vec<u8>,
     /// Packets received before the program map; `mapped` ends the wait.
@@ -33,6 +34,8 @@ pub struct TsCleaner {
     received: HashMap<u16, u8>,
     written: HashMap<u16, u8>,
     picture: Vec<[u8; PACKET]>,
+    hevc: bool,
+    left_out: u32,
     damaged: bool,
     need_key: bool,
 }
@@ -65,6 +68,13 @@ impl TsCleaner {
         } else if pes_is_complete(&self.picture) == Some(true) {
             self.flush(&mut output);
         }
+        if self.left_out > 0 || !self.dropped_pids.is_empty() {
+            tracing::info!(
+                damaged_pictures = self.left_out,
+                extra_audio_tracks = self.dropped_pids.len(),
+                "recording tidied"
+            );
+        }
         output
     }
 
@@ -81,6 +91,7 @@ impl TsCleaner {
             && Some(packet.pid) == self.pmt_pid
             && rewrite_pmt(&mut { raw }).is_some_and(|streams| {
                 self.video_pid = streams.video;
+                self.hevc = streams.hevc;
                 self.dropped_pids = streams.dropped;
                 self.video_pid.is_some()
             });
@@ -105,6 +116,7 @@ impl TsCleaner {
             && let Some(streams) = rewrite_pmt(&mut raw)
         {
             self.video_pid = streams.video;
+            self.hevc = streams.hevc;
             self.dropped_pids = streams.dropped;
         }
         if Some(pid) == self.video_pid {
@@ -147,9 +159,11 @@ impl TsCleaner {
         }
         if self.damaged || pes_is_complete(&picture) == Some(false) {
             self.need_key = true;
+            self.left_out += 1;
             return;
         }
-        if self.need_key && !is_key_picture(&picture) {
+        if self.need_key && !is_key_picture(&picture, self.hevc) {
+            self.left_out += 1;
             return;
         }
         self.need_key = false;

@@ -46,8 +46,8 @@ drive works. Users asked for motion clips without a USB drive.
 
 - An optional pause (`cooldown_seconds`: 0, 60, 120, 300 or 600; default 0) starts
   when a camera's motion recording ends. Events inside it neither record nor
-  capture a still, so the camera is not woken. It is per camera and kept in
-  memory. A settings request without the field keeps the stored value.
+  capture a still, so the camera is not woken. A recording that fails ends the
+  pause. It is per camera and kept in memory. A settings request without the field keeps the stored value.
 - Recordings are tidied while they are written, without re-encoding: only the
   first audio track is kept, a video picture with lost or flagged packets is
   left out together with what follows up to the next key frame, and the picture

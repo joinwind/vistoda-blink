@@ -34,10 +34,14 @@ fn entry(kind: u8, pid: u16) -> [u8; 5] {
 }
 
 fn header() -> Vec<u8> {
+    header_of(0x1b)
+}
+
+fn header_of(video: u8) -> Vec<u8> {
     let mut stream = table(0, 0x00, &[0, 1, 0xf0, 0x00]);
     let mut body = vec![0xe1, 0x00, 0xf0, 0];
     for item in [
-        entry(0x1b, VIDEO),
+        entry(video, VIDEO),
         entry(0x0f, AUDIO),
         entry(0x0f, SECOND_AUDIO),
     ] {
@@ -130,4 +134,16 @@ fn unknown_data_passes_through_unchanged() {
     assert_eq!(clean(&[0x47, 42], 2), [0x47, 42]);
     let other = packet(0x30, 5, false, &[9]);
     assert_eq!(clean(&other, 50), other);
+}
+
+#[test]
+fn hevc_recovers_at_an_irap_picture() {
+    // NAL headers: 0x26 is IDR_W_RADL, 0x02 a trailing picture.
+    let mut stream = header_of(0x24);
+    stream.extend(picture(0, 0x26, 1));
+    stream.extend(picture(2, 0x02, 2));
+    stream.extend(picture(3, 0x02, 3));
+    stream.extend(picture(4, 0x26, 4));
+    stream.extend(picture(5, 0x02, 5));
+    assert_eq!(marks(&clean(&stream, 188)), [4]);
 }

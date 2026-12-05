@@ -63,6 +63,7 @@ mod live_cooldown;
 #[cfg(test)]
 mod live_tests;
 pub mod motion;
+mod motion_arming;
 mod motion_cooldown;
 pub mod motion_poller;
 mod motion_recorder;
