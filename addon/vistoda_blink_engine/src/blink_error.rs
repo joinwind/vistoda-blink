@@ -99,6 +99,20 @@ impl BlinkError {
     }
 }
 
+/// Turns the "no local storage" answer into `None`; every other error stays an error.
+pub fn present_local_storage<T>(
+    answer: Result<T, BlinkError>,
+) -> Result<Option<T>, BlinkError> {
+    match answer {
+        Ok(value) => Ok(Some(value)),
+        Err(error) if error.is_no_local_storage() => {
+            tracing::debug!("Blink Sync Module has no local storage");
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
 fn transport_detail(endpoint: &str, error: &reqwest::Error) -> String {
     if let Some(status) = error.status() {
         return format!("endpoint={endpoint}, status={}", status.as_u16());
@@ -121,7 +135,7 @@ fn transport_detail(endpoint: &str, error: &reqwest::Error) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::BlinkError;
+    use super::{BlinkError, present_local_storage};
     use crate::oauth::OAuthError;
 
     #[allow(clippy::expect_used)] // A hand-made test response cannot fail to build.
@@ -147,6 +161,18 @@ mod tests {
             Some(reqwest::StatusCode::CONFLICT)
         );
         assert_eq!(BlinkError::InvalidResponse.http_status(), None);
+    }
+
+    #[test]
+    fn listing_skips_a_module_without_local_storage_and_keeps_real_errors() {
+        assert!(matches!(present_local_storage(Ok(1)), Ok(Some(1))));
+        assert!(matches!(
+            present_local_storage::<()>(Err(rejected(400))),
+            Ok(None)
+        ));
+        assert!(present_local_storage::<()>(Err(rejected(500))).is_err());
+        assert!(present_local_storage::<()>(Err(rejected(429))).is_err());
+        assert!(present_local_storage::<()>(Err(BlinkError::Authentication)).is_err());
     }
 
     #[tokio::test]
