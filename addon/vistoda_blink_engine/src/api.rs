@@ -10,7 +10,8 @@ use axum::{
 };
 use bytes::Bytes;
 use serde::Deserialize;
-use tower_http::trace::TraceLayer;
+use tower_http::trace::{DefaultMakeSpan, TraceLayer};
+use tracing::Level;
 use uuid::Uuid;
 
 use crate::{
@@ -48,7 +49,7 @@ pub fn router(state: EngineState) -> Router {
         .merge(crate::blink_webrtc::routes())
         .merge(crate::walnut_socket::routes())
         .with_state(state)
-        .layer(TraceLayer::new_for_http())
+        .layer(TraceLayer::new_for_http().make_span_with(DefaultMakeSpan::new().level(Level::INFO)))
 }
 
 async fn health(State(state): State<EngineState>) -> Json<crate::engine_metrics::Health> {

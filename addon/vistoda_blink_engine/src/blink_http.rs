@@ -130,8 +130,12 @@ impl BlinkClient {
             .bearer_auth(context.token.as_str())
             .timeout(MEDIA_TIMEOUT)
             .send()
-            .await?
-            .error_for_status()?;
+            .await?;
+        if !response.status().is_success() {
+            let status = response.status().as_u16();
+            warn!(status, "Blink media download failed");
+        }
+        let response = response.error_for_status()?;
         if response
             .content_length()
             .is_some_and(|size| size > limit as u64)
