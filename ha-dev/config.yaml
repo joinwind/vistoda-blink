@@ -1,0 +1,22 @@
+# Personal test build of this fork, installed as a local app on Home Assistant.
+# Raise `version` before each new build: it is also the image tag.
+name: Vistoda Blink Engine (dev)
+version: "0.26.0-jw1"
+slug: vistoda_blink_engine
+description: Test build of the Vistoda Blink engine from the joinwind fork
+url: https://github.com/joinwind/vistoda-blink
+image: ghcr.io/joinwind/vistoda-blink-engine-dev
+arch:
+  - amd64
+startup: services
+boot: manual
+init: false
+hassio_api: true
+discovery:
+  - blink_live_bridge
+ports:
+  8099/tcp: null
+ports_description:
+  8099/tcp: Private Vistoda Blink engine API
+schema:
+  token: match(^[0-9a-f]{64}$)?

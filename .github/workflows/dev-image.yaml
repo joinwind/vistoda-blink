@@ -1,0 +1,35 @@
+# Fork-only test build (not part of any pull request): one amd64 image for a
+# local Home Assistant app, tagged with the version in ha-dev/config.yaml.
+name: dev-engine-image
+
+on:
+  push:
+    branches: [dev/engine-image]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Test the engine on Linux
+        working-directory: addon/vistoda_blink_engine
+        run: |
+          rustup toolchain install 1.88.0 --profile minimal
+          cargo +1.88.0 test --locked --no-fail-fast
+      - name: Build and publish the image
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(sed -n 's/^version: "\(.*\)"/\1/p' ha-dev/config.yaml)
+          test -n "$version"
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER}/vistoda-blink-engine-dev:${version}"
+          echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build --build-arg "BUILD_VERSION=${version}" --build-arg BUILD_ARCH=amd64 \
+            --tag "$image" addon/vistoda_blink_engine
+          docker push "$image"
+          echo "Published $image" >> "$GITHUB_STEP_SUMMARY"
