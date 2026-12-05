@@ -44,6 +44,15 @@ drive works. Users asked for motion clips without a USB drive.
   authenticated HA users, so Companion notifications can attach it, and the
   motion sensor exposes the relative URL as its `thumbnail` attribute (0.21.0).
 
+- An optional pause (`cooldown_seconds`: 0, 60, 120, 300 or 600; default 0) starts
+  when a camera's motion recording ends. Events inside it neither record nor
+  capture a still, so the camera is not woken. It is per camera and kept in
+  memory. A settings request without the field keeps the stored value.
+- Recordings are tidied while they are written, without re-encoding: only the
+  first audio track is kept, a video picture with lost or flagged packets is
+  left out together with what follows up to the next key frame, and the picture
+  still being received at the end is not written.
+
 ## Consequences
 
 - Motion latency is bounded by Blink publishing the event plus up to 30 s of

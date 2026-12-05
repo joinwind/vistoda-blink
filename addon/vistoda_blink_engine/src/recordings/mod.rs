@@ -3,6 +3,7 @@ mod model;
 mod motion;
 mod recovery;
 pub(crate) mod storage;
+mod ts_clean;
 
 pub use model::RecordingManifest;
 

@@ -11,7 +11,7 @@ use tokio::{
     time::timeout,
 };
 
-use super::{RecordingManager, model::utc_now};
+use super::{RecordingManager, model::utc_now, ts_clean::TsCleaner};
 use crate::{error::EngineError, hub::EngineState, hub::HubMessage};
 
 impl RecordingManager {
@@ -54,6 +54,7 @@ impl RecordingManager {
             let mut written = 0_u64;
             let mut started = None;
             let mut started_at = None;
+            let mut cleaner = TsCleaner::default();
             loop {
                 let frame = match subscriber.recv().await {
                     Ok(HubMessage::Data(frame)) => frame,
@@ -65,7 +66,8 @@ impl RecordingManager {
                 if frame.first() != Some(&0x47) {
                     return Err(EngineError::RecordingInvalid);
                 }
-                let next = written.saturating_add(frame.len() as u64);
+                let clean = cleaner.push(&frame);
+                let next = written.saturating_add(clean.len() as u64);
                 if next > self.max_bytes {
                     return Err(EngineError::RecordingCapacity);
                 }
@@ -73,10 +75,10 @@ impl RecordingManager {
                     started = Some(Instant::now());
                     started_at = Some(utc_now());
                 }
-                file.write_all(&frame)
+                file.write_all(&clean)
                     .await
                     .map_err(|_| EngineError::RecordingIo)?;
-                digest.update(&frame);
+                digest.update(&clean);
                 written = next;
                 if started.is_some_and(|instant| instant.elapsed() >= Duration::from_secs(duration))
                 {
@@ -84,6 +86,15 @@ impl RecordingManager {
                 }
             }
             let started = started.ok_or(EngineError::RecordingInvalid)?;
+            let tail = cleaner.finish();
+            file.write_all(&tail)
+                .await
+                .map_err(|_| EngineError::RecordingIo)?;
+            digest.update(&tail);
+            written = written.saturating_add(tail.len() as u64);
+            if written == 0 {
+                return Err(EngineError::RecordingInvalid);
+            }
             file.sync_all()
                 .await
                 .map_err(|_| EngineError::RecordingIo)?;
