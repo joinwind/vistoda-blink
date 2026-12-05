@@ -11,6 +11,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .client import EngineClient, EngineError
 from .const import DOMAIN
+from .motion_late import LateMotion
 
 _LOGGER = logging.getLogger(__name__)
 # The provider answers from memory, so a short interval costs no Blink request.
@@ -33,6 +34,7 @@ class BlinkMotionCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
         self.client = client
         self.supported = True
         self.sequence: int | None = None
+        self._late = LateMotion()
 
     async def _async_update_data(self) -> dict[str, dict[str, Any]]:
         if not self.supported:
@@ -54,11 +56,13 @@ class BlinkMotionCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
         sequence = result.get("sequence")
         # Providers before 0.23 send no sequence and are polled only.
         self.sequence = sequence if isinstance(sequence, int) and sequence >= 0 else None
-        return {
-            camera["alias"]: camera
-            for camera in cameras
-            if isinstance(camera, dict) and isinstance(camera.get("alias"), str)
-        }
+        return self._late.apply(
+            {
+                camera["alias"]: camera
+                for camera in cameras
+                if isinstance(camera, dict) and isinstance(camera.get("alias"), str)
+            }
+        )
 
     async def async_long_poll(self) -> None:
         """Push a new event or still into HA as soon as the engine sees it.

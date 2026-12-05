@@ -141,6 +141,7 @@ def motion_coordinator(responses: list) -> SimpleNamespace:
     coordinator = object.__new__(namespace["BlinkMotionCoordinator"])
     coordinator.supported = True
     coordinator.sequence = 3
+    coordinator._late = SimpleNamespace(apply=lambda cameras: cameras)
     coordinator.client = SimpleNamespace(get_json=AsyncMock(side_effect=responses))
     coordinator.async_set_updated_data = Mock()
     coordinator.sleep = namespace["asyncio"].sleep
