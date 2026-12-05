@@ -10,6 +10,7 @@ use crate::{
     blink_api,
     blink_client::{BlinkClient, BlinkError},
     blink_model::{self, ProviderState},
+    motion_poller::any_armed,
 };
 
 impl BlinkClient {
@@ -45,6 +46,7 @@ impl BlinkClient {
         let networks = blink_model::networks(&network_catalog, &home, &network_updates);
         let fresh_programs = self.refreshed_programs(&context, &networks).await;
         let mut state = self.inner.state.write().await;
+        let newly_armed = !any_armed(&state.networks) && any_armed(&networks);
         // Read the cache under the write lock so a concurrent toggle is kept.
         let mut programs = fresh_programs.unwrap_or_else(|| state.programs.clone());
         programs.retain(|program| networks.iter().any(|item| item.id == program.network_id));
@@ -60,6 +62,10 @@ impl BlinkClient {
             programs,
         };
         drop(state);
+        if newly_armed {
+            // Kept as a permit when the poller is not sleeping yet.
+            self.inner.armed_signal.notify_one();
+        }
         Ok(())
     }
 

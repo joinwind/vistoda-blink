@@ -10,7 +10,7 @@ use reqwest::{
     Client,
     header::{ACCEPT, ACCEPT_LANGUAGE, HeaderMap, HeaderName, HeaderValue, USER_AGENT},
 };
-use tokio::sync::{Mutex, RwLock};
+use tokio::sync::{Mutex, Notify, RwLock};
 use zeroize::Zeroizing;
 
 use crate::{
@@ -54,6 +54,8 @@ pub(crate) struct Inner {
     pub settings_lock: Mutex<()>,
     pub storage_lock: Mutex<()>,
     pub state: RwLock<ProviderState>,
+    /// Signalled when a refresh finds the first armed network.
+    pub armed_signal: Notify,
     /// Last program-list read; programs refresh slower than the state.
     pub programs_read_at: Mutex<Option<Instant>>,
 }
@@ -91,6 +93,7 @@ impl BlinkClient {
                 settings_lock: Mutex::new(()),
                 storage_lock: Mutex::new(()),
                 state: RwLock::new(ProviderState::default()),
+                armed_signal: Notify::new(),
                 programs_read_at: Mutex::new(None),
             }),
         })

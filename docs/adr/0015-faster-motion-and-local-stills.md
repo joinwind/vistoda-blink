@@ -31,6 +31,26 @@ at most three pages. `GET /v1/motion` reports `poller.mode`,
 `poller.rate_limited_until`. Only the motion poller reacts to the rate limit;
 the state refresh keeps its own cadence.
 
+Arming ends the disarmed wait: when a state refresh finds the first armed
+network (after an arm command, or at the next refresh for the official app) the
+poller reads the list at once instead of finishing its five-minute sleep.
+Failure backoffs are not cut short.
+
+Late events: the 90 s window counts from the event time, so an event read later
+than that never turned the HA sensor on. The adapter now holds such an event on
+for 90 s from its arrival (new event ID, newer than this HA run, at most 15 min
+old).
+
+Arming ends the disarmed wait: when a state refresh finds the first armed
+network (after an arm command, or at the next refresh for the official app) the
+poller reads the list at once instead of finishing its five-minute sleep.
+Failure backoffs are not cut short.
+
+Late events: the 90 s window counts from the event time, so an event read later
+than that never turned the HA sensor on. The adapter now holds such an event on
+for 90 s from its arrival (new event ID, newer than this HA run, at most 15 min
+old).
+
 Delivery to HA: `/v1/motion` returns a `sequence` that changes when a camera's
 latest event, its Blink thumbnail or its local still changes. With
 `?since=<sequence>&wait=<s>` the engine holds the request (at most 30 s) until

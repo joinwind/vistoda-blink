@@ -3,12 +3,16 @@
 //!
 //! Failures back off to at most two minutes while armed, so motion resumes
 //! quickly after a transient outage; rate limits and disarmed back off to 15.
+//! Arming ends the disarmed wait at once; a failure backoff is never cut short.
 
 use std::time::Duration;
 
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+use tokio::sync::Notify;
 
-use crate::{blink_client::BlinkError, hub::EngineState, motion::PollerStatus};
+use crate::{
+    blink_client::BlinkError, blink_model::NetworkState, hub::EngineState, motion::PollerStatus,
+};
 
 const FAST_ARMED_MS: u64 = 15_000;
 pub const JITTER_MS: i64 = 3_000;
@@ -48,18 +52,25 @@ pub fn next_backoff(previous: Duration, armed: bool, slow: bool) -> Duration {
     (previous.max(CONSERVATIVE_ARMED) * 2).min(cap)
 }
 
+pub(crate) fn any_armed(networks: &[NetworkState]) -> bool {
+    networks.iter().any(|network| network.armed == Some(true))
+}
+
+/// Sleep until the next poll. Only the disarmed (`idle`) wait ends early on arming.
+async fn pause(armed_signal: &Notify, wait: Duration, mode: &str) {
+    if mode == "idle" {
+        let _ = tokio::time::timeout(wait, armed_signal.notified()).await;
+    } else {
+        tokio::time::sleep(wait).await;
+    }
+}
+
 /// Run forever: poll while enrolled, faster while any network is armed.
 pub async fn run(engine: EngineState) {
     let mut backoff = CONSERVATIVE_ARMED;
     let mut rate_limited_until: Option<OffsetDateTime> = None;
     loop {
-        let armed = engine
-            .client()
-            .state()
-            .await
-            .networks
-            .iter()
-            .any(|network| network.armed == Some(true));
+        let armed = any_armed(&engine.client().state().await.networks);
         let now = OffsetDateTime::now_utc();
         let limited = rate_limited_until.filter(|until| *until > now);
         let since = (now - LOOKBACK).format(&Rfc3339).unwrap_or_default();
@@ -104,7 +115,7 @@ pub async fn run(engine: EngineState) {
                 updated_at: None,
             })
             .await;
-        tokio::time::sleep(wait).await;
+        pause(&engine.client().inner.armed_signal, wait, mode).await;
     }
 }
 
@@ -112,7 +123,26 @@ pub async fn run(engine: EngineState) {
 mod tests {
     use std::time::Duration;
 
-    use super::{ARMED_MAX_BACKOFF, JITTER_MS, MAX_BACKOFF, next_backoff, success_wait};
+    use tokio::{sync::Notify, time::timeout};
+
+    use super::{ARMED_MAX_BACKOFF, JITTER_MS, MAX_BACKOFF, next_backoff, pause, success_wait};
+
+    #[tokio::test]
+    async fn arming_ends_the_idle_wait_but_not_a_backoff() {
+        let signal = Notify::new();
+        let long = Duration::from_secs(300);
+        let short = Duration::from_millis(100);
+        // Armed before the poller went to sleep: the permit is kept.
+        signal.notify_one();
+        assert!(timeout(short, pause(&signal, long, "idle")).await.is_ok());
+        assert!(timeout(short, pause(&signal, long, "idle")).await.is_err());
+        signal.notify_one();
+        assert!(
+            timeout(short, pause(&signal, long, "backoff"))
+                .await
+                .is_err()
+        );
+    }
 
     #[test]
     fn armed_polling_is_fast_jittered_and_never_below_the_floor() {
