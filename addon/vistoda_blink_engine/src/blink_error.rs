@@ -100,9 +100,7 @@ impl BlinkError {
 }
 
 /// Turns the "no local storage" answer into `None`; every other error stays an error.
-pub fn present_local_storage<T>(
-    answer: Result<T, BlinkError>,
-) -> Result<Option<T>, BlinkError> {
+pub fn present_local_storage<T>(answer: Result<T, BlinkError>) -> Result<Option<T>, BlinkError> {
     match answer {
         Ok(value) => Ok(Some(value)),
         Err(error) if error.is_no_local_storage() => {
