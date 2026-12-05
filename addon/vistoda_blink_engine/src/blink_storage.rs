@@ -74,12 +74,10 @@ impl BlinkClient {
             let Some(sync) = network.sync_module_id.clone() else {
                 continue;
             };
-            let raw_status = self
-                .get_json(
-                    &context,
-                    &blink_api::local_storage_status(&context.account_id, &network.id, &sync),
-                )
-                .await?;
+            // A Sync Module without a USB drive has nothing to list.
+            let Some(raw_status) = self.usb_status(&context, &network.id, &sync).await? else {
+                continue;
+            };
             let status = storage_status(&raw_status);
             // ACTIVE and MEMORY_FULL are the native app's authoritative
             // readable states; Blink's `enabled` compatibility flag can lag.

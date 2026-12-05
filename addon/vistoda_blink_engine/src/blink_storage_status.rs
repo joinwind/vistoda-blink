@@ -1,8 +1,10 @@
 use serde::Serialize;
+use serde_json::Value;
 
 use crate::{
     blink_api,
-    blink_client::{BlinkClient, BlinkError},
+    blink_client::{BlinkClient, BlinkError, RequestContext},
+    blink_error::present_local_storage,
     blink_storage::{LocalStorageStatus, storage_status},
 };
 
@@ -19,6 +21,17 @@ pub struct LocalStorageSummary {
 }
 
 impl BlinkClient {
+    /// Raw status of one Sync Module; `None` when it has no local storage.
+    pub(crate) async fn usb_status(
+        &self,
+        context: &RequestContext,
+        network: &str,
+        sync: &str,
+    ) -> Result<Option<Value>, BlinkError> {
+        let path = blink_api::local_storage_status(&context.account_id, network, sync);
+        present_local_storage(self.get_json(context, &path).await)
+    }
+
     pub async fn local_storage_statuses(&self) -> Result<Vec<LocalStorageSummary>, BlinkError> {
         let context = self.context().await?;
         let mut result = Vec::new();
