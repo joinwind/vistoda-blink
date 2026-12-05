@@ -76,11 +76,12 @@ when downloading Blink's fails. FFmpeg gains the H.264 decoder, MJPEG
 encoder/muxer and `scale`/`format` (libswscale); it remains an LGPL,
 pipe-only build (docs/AUDIO_CODEC.md).
 
-- While disarmed, one homescreen request a minute updates only the armed flags,
-  so arming done in the Blink app is noticed in about a minute instead of the
-  five-minute event wait or the next Home Assistant refresh. It is skipped
-  during a rate-limit hold. The adapter compares the provider's cached state
-  after each motion update and publishes a changed armed flag.
+- One homescreen request a minute updates only the armed flags, disarmed or
+  armed, so arming and disarming done in the Blink app are noticed in about a
+  minute instead of the next Home Assistant refresh; disarming therefore stops
+  motion recordings soon. It is skipped during a rate-limit hold. The adapter
+  compares the provider's cached state after each motion update and publishes a
+  changed armed flag.
 
 ## Consequences
 

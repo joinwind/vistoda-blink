@@ -1,7 +1,8 @@
 //! The few parts of MPEG-TS the recording cleaner reads.
 
 pub const PACKET: usize = 188;
-const VIDEO_TYPES: [u8; 2] = [0x1b, 0x24];
+const HEVC: u8 = 0x24;
+const VIDEO_TYPES: [u8; 2] = [0x1b, HEVC];
 const AUDIO_TYPES: [u8; 4] = [0x03, 0x04, 0x0f, 0x11];
 
 #[allow(clippy::struct_excessive_bools)] // One field per header flag.
@@ -58,18 +59,28 @@ pub fn pes_is_complete(picture: &[[u8; PACKET]]) -> Option<bool> {
     (declared != 0).then(|| picture_bytes(picture).len() >= declared + 6)
 }
 
-/// A flagged random access point, or an H.264 IDR slice.
-pub fn is_key_picture(picture: &[[u8; PACKET]]) -> bool {
+/// A flagged random access point, an H.264 IDR slice or an HEVC IRAP slice.
+pub fn is_key_picture(picture: &[[u8; PACKET]], hevc: bool) -> bool {
     picture
         .first()
         .is_some_and(|raw| Packet::read(raw).random_access)
         || picture_bytes(picture)
             .windows(4)
-            .any(|bytes| bytes[..3] == [0, 0, 1] && bytes[3] & 0x9f == 5)
+            .any(|bytes| bytes[..3] == [0, 0, 1] && is_key_unit(bytes[3], hevc))
+}
+
+/// The first byte of a NAL unit header, forbidden bit clear.
+fn is_key_unit(header: u8, hevc: bool) -> bool {
+    if hevc {
+        header & 0x80 == 0 && (16..=21).contains(&(header >> 1))
+    } else {
+        header & 0x9f == 5
+    }
 }
 
 pub struct Streams {
     pub video: Option<u16>,
+    pub hevc: bool,
     pub dropped: Vec<u16>,
 }
 
@@ -110,6 +121,7 @@ pub fn rewrite_pmt(raw: &mut [u8; PACKET]) -> Option<Streams> {
     let mut kept = section.get(..12 + info)?.to_vec();
     let mut streams = Streams {
         video: None,
+        hevc: false,
         dropped: Vec::new(),
     };
     let mut audio = false;
@@ -121,8 +133,9 @@ pub fn rewrite_pmt(raw: &mut [u8; PACKET]) -> Option<Streams> {
             section[at + 4],
         ]));
         let entry = section.get(at..at + 5 + extra)?;
-        if VIDEO_TYPES.contains(&entry[0]) {
-            streams.video.get_or_insert(pid);
+        if VIDEO_TYPES.contains(&entry[0]) && streams.video.is_none() {
+            streams.video = Some(pid);
+            streams.hevc = entry[0] == HEVC;
         }
         if AUDIO_TYPES.contains(&entry[0]) && std::mem::replace(&mut audio, true) {
             streams.dropped.push(pid);

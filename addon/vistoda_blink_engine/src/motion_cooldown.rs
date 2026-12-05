@@ -23,6 +23,13 @@ impl Cooldown {
                 .is_ok_and(|ends| ends.get(camera).is_some_and(|end| now < *end + pause))
     }
 
+    /// The recording never completed: do not rest for it.
+    pub fn failed(&self, camera: &str) {
+        if let Ok(mut ends) = self.ends.lock() {
+            ends.remove(camera);
+        }
+    }
+
     /// A recording of `length` started now.
     pub fn started(&self, camera: &str, length: Duration, now: Instant) {
         if let Ok(mut ends) = self.ends.lock() {
@@ -55,5 +62,7 @@ mod tests {
             !cooldown.resting("letto", pause, at(1)),
             "other cameras are free"
         );
+        cooldown.failed("porta");
+        assert!(!cooldown.resting("porta", pause, at(1)), "nothing was kept");
     }
 }
