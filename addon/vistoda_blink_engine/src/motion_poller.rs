@@ -4,6 +4,8 @@
 //! Failures back off to at most two minutes while armed, so motion resumes
 //! quickly after a transient outage; rate limits and disarmed back off to 15.
 //! Arming ends the disarmed wait at once; a failure backoff is never cut short.
+//! While disarmed, one homescreen request a minute notices arming done in the
+//! Blink app.
 
 use std::time::Duration;
 
@@ -21,6 +23,7 @@ const MIN_ARMED_MS: u64 = 12_000;
 /// The 0.20–0.22 armed interval, restored after Blink HTTP 429/403.
 const CONSERVATIVE_ARMED: Duration = Duration::from_secs(30);
 const DISARMED: Duration = Duration::from_secs(300);
+const ARMED_CHECK: Duration = Duration::from_secs(60);
 const MAX_BACKOFF: Duration = Duration::from_secs(900);
 const ARMED_MAX_BACKOFF: Duration = Duration::from_secs(120);
 const RATE_LIMIT_HOLD: time::Duration = time::Duration::minutes(30);
@@ -65,6 +68,22 @@ async fn pause(armed_signal: &Notify, wait: Duration, mode: &str) {
     }
 }
 
+/// The disarmed wait, checking the arm state every [`ARMED_CHECK`].
+async fn idle_pause(engine: &EngineState, wait: Duration) {
+    let signal = &engine.client().inner.armed_signal;
+    let mut left = wait;
+    while !left.is_zero() {
+        let slice = left.min(ARMED_CHECK);
+        if tokio::time::timeout(slice, signal.notified()).await.is_ok() {
+            return;
+        }
+        left -= slice;
+        if !left.is_zero() && matches!(engine.client().refresh_armed().await, Ok(true)) {
+            return;
+        }
+    }
+}
+
 /// Run forever: poll while enrolled, faster while any network is armed.
 pub async fn run(engine: EngineState) {
     let mut backoff = CONSERVATIVE_ARMED;
@@ -104,6 +123,8 @@ pub async fn run(engine: EngineState) {
         let rate_limited_until = rate_limited_until
             .filter(|until| *until > now)
             .and_then(|until| until.format(&Rfc3339).ok());
+        // No extra requests while Blink is rate limiting.
+        let check_arming = state == "idle" && rate_limited_until.is_none();
         engine
             .motion()
             .set_status(PollerStatus {
@@ -115,7 +136,12 @@ pub async fn run(engine: EngineState) {
                 updated_at: None,
             })
             .await;
-        pause(&engine.client().inner.armed_signal, wait, mode).await;
+        // No extra requests while Blink is rate limiting.
+        if check_arming {
+            idle_pause(&engine, wait).await;
+        } else {
+            pause(&engine.client().inner.armed_signal, wait, mode).await;
+        }
     }
 }
 

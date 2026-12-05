@@ -8,6 +8,7 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.typing import ConfigType
 
+from .armed_sync import async_setup as async_setup_armed_sync
 from .client import EngineClient, EngineError
 from .const import (
     CONF_TOKEN,
@@ -77,6 +78,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await motion.async_refresh()
     # Cancelled with the entry; it ends at once on providers without long-poll.
     entry.async_create_background_task(hass, motion.async_long_poll(), f"{DOMAIN}_motion_long_poll")
+    async_setup_armed_sync(hass, entry, motion, coordinator, client)
     # USB health polls only while a Sync Module exists (entities subscribe).
     storage = None
     if any(network.get("has_sync_module") for network in coordinator.data.get("networks", [])):

@@ -9,7 +9,7 @@ use time::OffsetDateTime;
 use crate::{
     blink_api,
     blink_client::{BlinkClient, BlinkError},
-    blink_model::{self, ProviderState},
+    blink_model::{self, NetworkState, ProviderState},
     motion_poller::any_armed,
 };
 
@@ -67,6 +67,19 @@ impl BlinkClient {
             self.inner.armed_signal.notify_one();
         }
         Ok(())
+    }
+
+    /// Cheap check for arming done elsewhere (the Blink app): one homescreen
+    /// request that updates only the armed flags. True when a system just armed.
+    pub async fn refresh_armed(&self) -> Result<bool, BlinkError> {
+        let context = self.context().await?;
+        let home = self
+            .get_json(&context, &blink_api::homescreen(&context.account_id))
+            .await?;
+        let mut state = self.inner.state.write().await;
+        let was_armed = any_armed(&state.networks);
+        apply_armed(&mut state.networks, &home);
+        Ok(!was_armed && any_armed(&state.networks))
     }
 
     async fn recent_clips(
@@ -149,6 +162,29 @@ impl BlinkClient {
     }
 }
 
+/// Sync Module systems report `networks[].armed`; Mini and doorbell systems
+/// report their device's `enabled`. A missing field changes nothing.
+fn apply_armed(networks: &mut [NetworkState], home: &Value) {
+    let sources = [
+        ("networks", "id", "armed"),
+        ("owls", "network_id", "enabled"),
+        ("doorbells", "network_id", "enabled"),
+    ];
+    for network in networks {
+        let armed = sources.iter().find_map(|(list, id, flag)| {
+            home.get(list)?
+                .as_array()?
+                .iter()
+                .find(|item| value_id(item, id).as_deref() == Some(network.id.as_str()))?
+                .get(flag)?
+                .as_bool()
+        });
+        if armed.is_some() {
+            network.armed = armed;
+        }
+    }
+}
+
 fn one_hour_ago() -> String {
     blink_timestamp(OffsetDateTime::now_utc() - time::Duration::hours(1))
 }
@@ -175,8 +211,32 @@ fn value_id(value: &Value, key: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::blink_timestamp;
+    use super::{apply_armed, blink_timestamp};
+    use serde_json::json;
     use time::OffsetDateTime;
+
+    #[test]
+    fn the_homescreen_updates_only_the_armed_flags() {
+        let home = json!({
+            "networks": [{"id": 7, "armed": true}, {"id": 8}],
+            "owls": [{"network_id": 9, "enabled": true}]
+        });
+        let mut networks = crate::blink_model::networks(
+            &json!({"summary": {"7": {"name": "Casa"}, "8": {"name": "Box", "armed": false}}}),
+            &json!({"owls": [{"network_id": 9, "onboarded": true, "enabled": false}]}),
+            &std::collections::HashMap::new(),
+        );
+        apply_armed(&mut networks, &home);
+        let armed = |id| {
+            networks
+                .iter()
+                .find(|item| item.id == id)
+                .map(|item| item.armed)
+        };
+        assert_eq!(armed("7"), Some(Some(true)));
+        assert_eq!(armed("8"), Some(Some(false)), "no field, no change");
+        assert_eq!(armed("9"), Some(Some(true)));
+    }
 
     #[test]
     fn uses_the_vendor_media_timestamp_contract() {
