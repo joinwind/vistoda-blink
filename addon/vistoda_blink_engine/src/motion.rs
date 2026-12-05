@@ -10,7 +10,10 @@ use serde::Serialize;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use tokio::sync::{Notify, RwLock};
 
-use crate::{blink_media_v4::MotionEvent, hub::EngineState, motion_still::StillStore};
+use crate::{
+    blink_media_v4::MotionEvent, hub::EngineState, motion_cooldown::Cooldown,
+    motion_still::StillStore,
+};
 
 /// Upper bound of one `/v1/motion` long-poll.
 pub const MAX_WAIT: Duration = Duration::from_secs(30);
@@ -48,6 +51,7 @@ pub struct MotionTracker {
     sequence: AtomicU64,
     changed: Notify,
     pub(crate) stills: StillStore,
+    pub(crate) cooldown: Cooldown,
     poll_failures: AtomicU64,
 }
 

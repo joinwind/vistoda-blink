@@ -9,6 +9,8 @@ use crate::{error::EngineError, recordings::storage::atomic_write_json};
 /// Native-length choices shared with the HA-local REC menu.
 const DURATIONS: [u64; 3] = [15, 30, 60];
 const MAX_CAMERAS: usize = 32;
+/// Choices for the pause between two motion recordings of one camera (seconds).
+const COOLDOWNS: [u64; 5] = [0, 60, 120, 300, 600];
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -17,6 +19,10 @@ pub struct MotionRecordingSettings {
     pub duration_seconds: u64,
     /// Selected camera aliases; empty means every camera.
     pub cameras: Vec<String>,
+    /// Pause after a motion recording before the same camera records again.
+    /// `None` in a request keeps the stored value (older clients).
+    #[serde(default)]
+    pub cooldown_seconds: Option<u64>,
 }
 
 impl Default for MotionRecordingSettings {
@@ -25,6 +31,7 @@ impl Default for MotionRecordingSettings {
             enabled: false,
             duration_seconds: 30,
             cameras: Vec::new(),
+            cooldown_seconds: Some(0),
         }
     }
 }
@@ -36,7 +43,10 @@ impl MotionRecordingSettings {
                 .cameras
                 .iter()
                 .all(|alias| crate::api::validate_alias(alias).is_ok());
-        if DURATIONS.contains(&self.duration_seconds) && aliases_valid {
+        let cooldown_valid = self
+            .cooldown_seconds
+            .is_none_or(|seconds| COOLDOWNS.contains(&seconds));
+        if DURATIONS.contains(&self.duration_seconds) && aliases_valid && cooldown_valid {
             Ok(())
         } else {
             Err(EngineError::RecordingInvalid)
@@ -65,6 +75,10 @@ impl MotionSettingsStore {
             .ok()
             .and_then(|payload| serde_json::from_slice::<MotionRecordingSettings>(&payload).ok())
             .filter(|settings| settings.validate().is_ok())
+            .map(|mut settings| {
+                settings.cooldown_seconds.get_or_insert(0);
+                settings
+            })
             .unwrap_or_default()
     }
 
@@ -91,6 +105,9 @@ mod tests {
         settings.duration_seconds = 45;
         assert!(settings.validate().is_err());
         settings.duration_seconds = 60;
+        settings.cooldown_seconds = Some(45);
+        assert!(settings.validate().is_err());
+        settings.cooldown_seconds = None;
         settings.cameras = vec!["balcone".into()];
         assert!(settings.validate().is_ok());
         assert!(settings.selects("balcone") && !settings.selects("cucina"));
@@ -107,9 +124,16 @@ mod tests {
             enabled: true,
             duration_seconds: 15,
             cameras: vec!["cucina".into()],
+            cooldown_seconds: Some(120),
         };
         store.save(&settings)?;
         assert_eq!(store.load(), settings);
+        // A file written before the pause existed keeps working, with no pause.
+        std::fs::write(
+            directory.path().join("motion-recording.json"),
+            br#"{"enabled":true,"duration_seconds":15,"cameras":[]}"#,
+        )?;
+        assert_eq!(store.load().cooldown_seconds, Some(0));
         std::fs::write(directory.path().join("motion-recording.json"), b"{broken")?;
         assert_eq!(store.load(), MotionRecordingSettings::default());
         Ok(())

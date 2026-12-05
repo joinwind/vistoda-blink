@@ -124,7 +124,7 @@ async fn settings(
 async fn update_settings(
     State(state): State<EngineState>,
     headers: HeaderMap,
-    Json(request): Json<MotionRecordingSettings>,
+    Json(mut request): Json<MotionRecordingSettings>,
 ) -> Result<Json<Value>, EngineError> {
     authorize(&state, &headers)?;
     request.validate()?;
@@ -135,6 +135,9 @@ async fn update_settings(
         .all(|alias| known.iter().any(|camera| &camera.alias == alias))
     {
         return Err(EngineError::CameraNotFound);
+    }
+    if request.cooldown_seconds.is_none() {
+        request.cooldown_seconds = state.motion_settings().load().cooldown_seconds;
     }
     state.motion_settings().save(&request)?;
     Ok(Json(response(&state).await))

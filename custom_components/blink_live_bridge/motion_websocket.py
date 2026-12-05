@@ -65,6 +65,8 @@ async def ws_motion_recording_get(
         vol.Required("enabled"): bool,
         vol.Required("duration_seconds"): vol.In((15, 30, 60)),
         vol.Required("cameras"): vol.All([ALIAS], vol.Length(max=32)),
+        # Only sent for providers that list it; older ones reject unknown fields.
+        vol.Optional("cooldown_seconds"): vol.In((0, 60, 120, 300, 600)),
     }
 )
 @websocket_api.async_response
@@ -84,6 +86,8 @@ async def ws_motion_recording_set(
         "duration_seconds": msg["duration_seconds"],
         "cameras": list(dict.fromkeys(msg["cameras"])),
     }
+    if "cooldown_seconds" in msg:
+        payload["cooldown_seconds"] = msg["cooldown_seconds"]
     try:
         result = await runtime.client.put_json("/v1/motion/recording", payload)
     except EngineError as error:

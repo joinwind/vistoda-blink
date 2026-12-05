@@ -1,5 +1,7 @@
 //! Start HA-local recordings for new motion events on armed networks.
 
+use std::time::{Duration, Instant};
+
 use crate::{blink_media_v4::MotionEvent, error::EngineError, hub::EngineState};
 
 pub async fn handle(engine: &EngineState, events: Vec<MotionEvent>) {
@@ -25,6 +27,13 @@ pub async fn handle(engine: &EngineState, events: Vec<MotionEvent>) {
         if !armed || !settings.selects(&camera.alias) {
             continue;
         }
+        // A resting camera is not woken at all, not even for a still.
+        let pause = Duration::from_secs(settings.cooldown_seconds.unwrap_or(0));
+        let cooldown = &engine.motion().cooldown;
+        if cooldown.resting(&camera.alias, pause, Instant::now()) {
+            tracing::debug!(camera = %camera.alias, "motion event during the recording pause");
+            continue;
+        }
         let result = engine
             .recordings()
             .start_motion(
@@ -35,7 +44,11 @@ pub async fn handle(engine: &EngineState, events: Vec<MotionEvent>) {
             )
             .await;
         match result {
-            Ok(_) => tracing::info!(camera = %camera.alias, "motion recording started"),
+            Ok(_) => {
+                let length = Duration::from_secs(settings.duration_seconds);
+                cooldown.started(&camera.alias, length, Instant::now());
+                tracing::info!(camera = %camera.alias, "motion recording started");
+            }
             // One recorder per camera: a burst of events extends nothing, but
             // each event still gets a frame of the recording already running.
             Err(EngineError::RecordingActive) => {}
