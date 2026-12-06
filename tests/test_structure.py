@@ -12,7 +12,7 @@ def test_component_layout_and_identity() -> None:
     """Expose Vistoda branding while preserving the loaded HA domain."""
     manifest = json.loads((COMPONENT / "manifest.json").read_text())
     assert manifest["domain"] == "blink_live_bridge"
-    assert manifest["name"] == "Vistoda Blink"
+    assert manifest["name"] == "Vistodajw Blink"
     assert manifest["version"] == "0.26.0"
     assert manifest["documentation"].endswith("/vistoda-blink")
     assert manifest["issue_tracker"].endswith("/vistoda-blink/issues")

@@ -1,6 +1,6 @@
 {
   "domain": "blink_live_bridge",
-  "name": "Vistoda Blink",
+  "name": "Vistodajw Blink",
   "codeowners": ["@luigibarretta"],
   "config_flow": true,
   "dependencies": ["http", "stream", "websocket_api"],
