@@ -17,6 +17,7 @@ from .client import EngineError
 from .command_errors import blink_command
 from .const import API_PREFIX, DOMAIN
 from .entity import BlinkCameraEntity, camera_device, identity
+from .new_cameras import new_cameras
 from .runtime import BridgeRuntime
 
 
@@ -27,7 +28,16 @@ async def async_setup_entry(
 ) -> None:
     """Create one compatible snapshot/live camera per provider device."""
     runtime: BridgeRuntime = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities(BlinkLiveCamera(runtime, camera) for camera in runtime.cameras)
+    known: set[str] = set()
+
+    @callback
+    def add_cameras() -> None:
+        # A camera added in the Blink app appears with a state refresh, without a reload.
+        if fresh := new_cameras(runtime.cameras, known):
+            async_add_entities(BlinkLiveCamera(runtime, camera) for camera in fresh)
+
+    add_cameras()
+    entry.async_on_unload(runtime.coordinator.async_add_listener(add_cameras))
 
 
 class BlinkLiveCamera(BlinkCameraEntity, Camera):
