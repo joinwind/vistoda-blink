@@ -7,6 +7,9 @@ use tracing::{debug, warn};
 
 use crate::{
     blink_client::{BlinkClient, BlinkError, RequestContext},
+    blink_optional::{
+        is_expected_absence, is_local_storage_status, is_optional_sync_module, is_programs,
+    },
     blink_url::media_url,
 };
 
@@ -154,14 +157,11 @@ fn log_failure(status: StatusCode, path: &str) {
     if status.is_success() {
         return;
     }
-    let absent = status == StatusCode::NOT_FOUND;
-    if (absent && (is_optional_sync_module(path) || is_programs(path)))
-        || (is_local_storage_status(path) && (absent || status == StatusCode::BAD_REQUEST))
-    {
+    if is_expected_absence(status, path) {
         debug!(
             endpoint = endpoint_class(path),
             status = status.as_u16(),
-            "Blink account has no optional Sync Module, program or local storage endpoint"
+            "Blink account or device has no such optional feature"
         );
         return;
     }
@@ -198,19 +198,6 @@ pub fn endpoint_class(path: &str) -> &'static str {
     }
 }
 
-/// A Sync Module without local storage answers 400 or 404 here; that is not an error.
-fn is_local_storage_status(path: &str) -> bool {
-    path.ends_with("/local_storage/status")
-}
-
-fn is_programs(path: &str) -> bool {
-    path.contains("/programs")
-}
-
-fn is_optional_sync_module(path: &str) -> bool {
-    path.starts_with("/network/") && path.ends_with("/syncmodules")
-}
-
 pub fn absolute(base: &str, path: &str) -> String {
     if path.starts_with("http") {
         path.to_owned()
@@ -221,7 +208,8 @@ pub fn absolute(base: &str, path: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{endpoint_class, is_local_storage_status, is_optional_sync_module};
+    use super::endpoint_class;
+    use crate::blink_optional::{is_local_storage_status, is_optional_sync_module};
 
     #[test]
     fn classifies_the_local_storage_status_probe() {

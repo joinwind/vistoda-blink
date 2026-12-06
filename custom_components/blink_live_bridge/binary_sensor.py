@@ -6,12 +6,13 @@ from typing import Any
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import API_PREFIX, DOMAIN
 from .entity import BlinkCameraEntity
 from .network_health import network_binary_sensors
+from .new_cameras import new_cameras
 from .runtime import BridgeRuntime
 
 
@@ -39,11 +40,20 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     runtime: BridgeRuntime = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities(
-        BlinkBinarySensor(runtime, camera, description)
-        for camera in runtime.cameras
-        for description in DESCRIPTIONS
-    )
+    known: set[str] = set()
+
+    @callback
+    def add_cameras() -> None:
+        # A camera added in the Blink app appears with a state refresh, without a reload.
+        if fresh := new_cameras(runtime.cameras, known):
+            async_add_entities(
+                BlinkBinarySensor(runtime, camera, description)
+                for camera in fresh
+                for description in DESCRIPTIONS
+            )
+
+    add_cameras()
+    entry.async_on_unload(runtime.coordinator.async_add_listener(add_cameras))
     async_add_entities(network_binary_sensors(runtime))
 
 

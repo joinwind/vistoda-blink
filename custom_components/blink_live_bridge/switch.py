@@ -10,6 +10,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .command_errors import blink_command
 from .const import DOMAIN
 from .entity import BlinkCameraEntity
+from .new_cameras import new_cameras
 from .program import program_switches
 from .runtime import BridgeRuntime
 
@@ -20,7 +21,16 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     runtime: BridgeRuntime = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities(BlinkMotionSwitch(runtime, camera) for camera in runtime.cameras)
+    cameras: set[str] = set()
+
+    @callback
+    def add_cameras() -> None:
+        # A camera added in the Blink app appears with a state refresh, without a reload.
+        if fresh := new_cameras(runtime.cameras, cameras):
+            async_add_entities(BlinkMotionSwitch(runtime, camera) for camera in fresh)
+
+    add_cameras()
+    entry.async_on_unload(runtime.coordinator.async_add_listener(add_cameras))
     known: set[str] = set()
 
     @callback

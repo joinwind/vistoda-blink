@@ -7,6 +7,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpdateCoordinator
 
 from .const import DOMAIN
+from .new_cameras import identity
 from .runtime import BlinkCoordinator, BridgeRuntime
 
 
@@ -27,11 +28,6 @@ class BlinkCameraEntity(CoordinatorEntity[BlinkCoordinator]):
         return next(
             camera for camera in self.coordinator.data["cameras"] if camera["alias"] == self.alias
         )
-
-
-def identity(camera: dict[str, Any]) -> str:
-    """Prefer the physical serial while tolerating incomplete devices."""
-    return str(camera.get("serial") or f"camera-{camera['id']}")
 
 
 def camera_device(camera: dict[str, Any], parent_device_id: str) -> DeviceInfo:

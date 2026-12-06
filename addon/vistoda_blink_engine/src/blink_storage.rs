@@ -75,7 +75,8 @@ impl BlinkClient {
                 continue;
             };
             // A Sync Module without a USB drive has nothing to list.
-            let Some(raw_status) = self.usb_status(&context, &network.id, &sync).await? else {
+            let Some(raw_status) = self.usb_status(&context, &network.id, &sync, true).await?
+            else {
                 continue;
             };
             let status = storage_status(&raw_status);

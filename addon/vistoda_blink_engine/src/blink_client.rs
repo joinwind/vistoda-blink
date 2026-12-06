@@ -17,6 +17,7 @@ use crate::{
     alias_store::AliasStore,
     blink_api::{self, TierInfo},
     blink_model::ProviderState,
+    blink_optional::AbsentMemory,
     blink_session_health::{SessionHealth, SessionHealthSnapshot},
     credentials::{CredentialStore, ProviderCredentials},
     oauth::{AccessToken, Endpoints, OAuthCompletion},
@@ -58,6 +59,9 @@ pub(crate) struct Inner {
     pub armed_signal: Notify,
     /// Last program-list read; programs refresh slower than the state.
     pub programs_read_at: Mutex<Option<Instant>>,
+    /// Sync Modules without a USB drive, and cameras without signals: not asked again.
+    pub no_usb: Mutex<AbsentMemory>,
+    pub no_signals: Mutex<AbsentMemory>,
 }
 
 #[derive(Clone)]
@@ -95,6 +99,8 @@ impl BlinkClient {
                 state: RwLock::new(ProviderState::default()),
                 armed_signal: Notify::new(),
                 programs_read_at: Mutex::new(None),
+                no_usb: Mutex::new(AbsentMemory::usb()),
+                no_signals: Mutex::new(AbsentMemory::signals()),
             }),
         })
     }

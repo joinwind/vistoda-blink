@@ -49,6 +49,11 @@ impl BlinkError {
         }
     }
 
+    /// Blink answered 404: the thing asked about does not exist.
+    pub(crate) fn is_not_found(&self) -> bool {
+        self.http_status() == Some(reqwest::StatusCode::NOT_FOUND)
+    }
+
     /// Blink answers 400 (or 404) to a Sync Module that has no local storage or no USB
     /// drive. That is an answer ("nothing here"), not a failure of the cloud.
     pub(crate) fn is_no_local_storage(&self) -> bool {

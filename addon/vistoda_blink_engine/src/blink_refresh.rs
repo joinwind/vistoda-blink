@@ -1,6 +1,6 @@
 use std::{
     collections::HashMap,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
 use serde_json::Value;
@@ -137,15 +137,37 @@ impl BlinkClient {
                     .unwrap_or(value);
                 details.insert(camera.id.clone(), detail);
             }
-            let path = format!(
-                "/network/{}/camera/{}/signals",
-                camera.network_id, camera.id
-            );
-            if let Ok(value) = self.get_json(context, &path).await {
+            if let Some(value) = self.camera_signals(context, camera).await {
                 signals.insert(camera.id.clone(), value);
             }
         }
         (details, signals)
+    }
+}
+
+impl BlinkClient {
+    /// The camera's signals, or `None`; a camera Blink says has none is not asked again.
+    async fn camera_signals(
+        &self,
+        context: &crate::blink_client::RequestContext,
+        camera: &blink_model::CameraState,
+    ) -> Option<Value> {
+        if (self.inner.no_signals.lock().await).is_absent(&camera.id, Instant::now()) {
+            return None;
+        }
+        let path = format!(
+            "/network/{}/camera/{}/signals",
+            camera.network_id, camera.id
+        );
+        match self.get_json(context, &path).await {
+            Ok(value) => Some(value),
+            Err(error) => {
+                if error.is_not_found() {
+                    (self.inner.no_signals.lock().await).note_absent(&camera.id, Instant::now());
+                }
+                None
+            }
+        }
     }
 }
 
