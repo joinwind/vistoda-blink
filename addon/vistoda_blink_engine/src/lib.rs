@@ -20,6 +20,7 @@ mod blink_json;
 mod blink_media_v4;
 pub mod blink_model;
 mod blink_network_parse;
+mod blink_optional;
 mod blink_parse;
 mod blink_program_sync;
 pub mod blink_programs;

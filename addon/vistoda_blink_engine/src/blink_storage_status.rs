@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use serde::Serialize;
 use serde_json::Value;
 
@@ -21,15 +23,26 @@ pub struct LocalStorageSummary {
 }
 
 impl BlinkClient {
-    /// Raw status of one Sync Module; `None` when it has no local storage.
+    /// Raw status of one Sync Module; `None` when it has no local storage. The automatic
+    /// refresh trusts a recent "no USB drive"; `forced` (a user's reload) asks Blink again.
     pub(crate) async fn usb_status(
         &self,
         context: &RequestContext,
         network: &str,
         sync: &str,
+        forced: bool,
     ) -> Result<Option<Value>, BlinkError> {
+        if !forced && (self.inner.no_usb.lock().await).is_absent(sync, Instant::now()) {
+            return Ok(None);
+        }
         let path = blink_api::local_storage_status(&context.account_id, network, sync);
-        present_local_storage(self.get_json(context, &path).await)
+        let answer = present_local_storage(self.get_json(context, &path).await)?;
+        let mut memory = self.inner.no_usb.lock().await;
+        match answer {
+            Some(_) => memory.note_present(sync),
+            None => memory.note_absent(sync, Instant::now()),
+        }
+        Ok(answer)
     }
 
     pub async fn local_storage_statuses(&self) -> Result<Vec<LocalStorageSummary>, BlinkError> {
@@ -40,19 +53,14 @@ impl BlinkClient {
             let Some(sync) = network.sync_module_id.clone() else {
                 continue;
             };
-            let path = blink_api::local_storage_status(&context.account_id, &network.id, &sync);
             // One Sync Module without USB support or a transient error must not
-            // hide the others; authentication failures still propagate.
-            let raw = match self.get_json(&context, &path).await {
-                Ok(raw) => raw,
+            // hide the others; authentication failures still propagate. No USB drive
+            // is the normal state of many accounts: report "nothing", do not fail.
+            let raw = match self.usb_status(&context, &network.id, &sync, false).await {
+                Ok(Some(raw)) => raw,
+                Ok(None) => continue,
                 Err(error @ (BlinkError::Authentication | BlinkError::OAuth(_))) => {
                     return Err(error);
-                }
-                // No USB drive (or no local storage) is the normal state of many accounts:
-                // report "nothing" instead of failing every refresh.
-                Err(error) if error.is_no_local_storage() => {
-                    tracing::debug!("Blink Sync Module has no local storage");
-                    continue;
                 }
                 Err(error) => {
                     tracing::warn!(error = %error.redacted(),
