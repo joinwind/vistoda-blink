@@ -1,12 +1,12 @@
 {
   "domain": "blink_live_bridge",
-  "name": "Vistoda Blink",
+  "name": "Vistodajw Blink",
   "codeowners": ["@luigibarretta"],
   "config_flow": true,
   "dependencies": ["http", "stream", "websocket_api"],
-  "documentation": "https://github.com/luigibarretta/vistoda-blink",
+  "documentation": "https://github.com/joinwind/vistoda-blink",
   "integration_type": "service",
   "iot_class": "cloud_polling",
-  "issue_tracker": "https://github.com/luigibarretta/vistoda-blink/issues",
+  "issue_tracker": "https://github.com/joinwind/vistoda-blink/issues",
   "version": "0.26.0"
 }

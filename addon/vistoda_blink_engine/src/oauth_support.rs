@@ -9,6 +9,13 @@ use reqwest::{Client, cookie::Jar, redirect::Policy};
 use sha2::{Digest, Sha256};
 use zeroize::{Zeroize, Zeroizing};
 
+/// Records which OAuth step Blink refused and with which HTTP status, so a
+/// failed sign-in can be told apart from a throttled or blocked one. Never
+/// logs credentials, tokens or response bodies.
+pub fn note_refusal(step: &str, status: reqwest::StatusCode) {
+    tracing::warn!(step, status = status.as_u16(), "Blink OAuth step refused");
+}
+
 const REDIRECT_URI: &str = "immedia-blink://applinks.blink.com/signin/callback";
 const PRODUCTION_BASE: &str = "https://api.oauth.blink.com";
 /// Every OAuth request ends within this bound, so a stalled token endpoint

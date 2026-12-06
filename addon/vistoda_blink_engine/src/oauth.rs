@@ -9,7 +9,7 @@ use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 pub use crate::oauth_support::{AccessToken, Endpoints};
 use crate::oauth_support::{
-    authorize_parameters, extract_csrf, oauth_client, pkce, refresh_revoked,
+    authorize_parameters, extract_csrf, note_refusal, oauth_client, pkce, refresh_revoked,
 };
 
 const REDIRECT_URI: &str = "immedia-blink://applinks.blink.com/signin/callback";
@@ -74,6 +74,7 @@ impl PendingOAuth {
             .send()
             .await?;
         if response.status() != StatusCode::CREATED {
+            note_refusal("two_factor", response.status());
             return Err(OAuthError::InvalidTwoFactor);
         }
         let result: serde_json::Value = response.json().await?;
@@ -115,6 +116,7 @@ pub async fn sign_in_at(
         .send()
         .await?;
     if !response.status().is_success() {
+        note_refusal("authorize", response.status());
         return Err(OAuthError::Unexpected);
     }
     let html = browser
@@ -150,6 +152,7 @@ pub async fn sign_in_at(
         }));
     }
     if !response.status().is_redirection() {
+        note_refusal("sign_in", response.status());
         return Err(OAuthError::InvalidCredentials);
     }
     let tokens = finish(endpoints, &client, &verifier, &hardware_id).await?;
@@ -229,6 +232,9 @@ async fn finish(
         ])
         .send()
         .await?;
+    if !response.status().is_success() {
+        note_refusal("token", response.status());
+    }
     Ok(response.error_for_status()?.json().await?)
 }
 
