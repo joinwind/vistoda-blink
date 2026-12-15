@@ -10,9 +10,9 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .camera_identity import CameraIdentity, resolve_identity
 from .client import EngineClient, EngineError
 from .const import DEFAULT_SCAN_INTERVAL, DOMAIN
+from .device_identity import CAMERA, NETWORK, DeviceIdentity, unseen_identity
 from .motion import BlinkMotionCoordinator
 from .storage_status import BlinkStorageCoordinator
 
@@ -76,21 +76,36 @@ class BridgeRuntime:
     # Per-camera secrets accepted only by that camera's live route; they live
     # as long as the entity and its Home Assistant stream worker.
     stream_tokens: dict[str, str] = field(default_factory=dict)
-    # Resolved at setup against the device registry, keyed by str(camera id).
-    camera_identities: dict[str, CameraIdentity] = field(default_factory=dict)
+    # Resolved at setup against the device registry, keyed by str(id).
+    camera_identities: dict[str, DeviceIdentity] = field(default_factory=dict)
+    network_identities: dict[str, DeviceIdentity] = field(default_factory=dict)
 
     @property
     def cameras(self) -> list[dict[str, Any]]:
         return self.coordinator.data.get("cameras", [])
 
-    def camera_identity(self, camera: dict[str, Any]) -> CameraIdentity:
-        """The setup-time identity; cameras that appeared later resolve alone."""
+    def camera_identity(self, camera: dict[str, Any]) -> DeviceIdentity:
+        """The setup-time identity; a camera that appeared later gets no alias."""
         known = self.camera_identities.get(str(camera["id"]))
-        return known or resolve_identity(camera, [], set())
+        return known or unseen_identity(camera, CAMERA)
 
     @property
     def networks(self) -> list[dict[str, Any]]:
         return self.coordinator.data.get("networks", [])
+
+    def network_identity(self, network: dict[str, Any]) -> DeviceIdentity:
+        """The setup-time identity; a network that appeared later gets no alias."""
+        known = self.network_identities.get(str(network["id"]))
+        return known or unseen_identity(network, NETWORK)
+
+    def identities(self) -> list[DeviceIdentity]:
+        """Identities the entities were built with, plus objects discovered since."""
+        return [
+            *self.camera_identities.values(),
+            *self.network_identities.values(),
+            *(self.camera_identity(camera) for camera in self.cameras),
+            *(self.network_identity(network) for network in self.networks),
+        ]
 
 
 def scan_interval(options: dict[str, Any]) -> int:

@@ -59,7 +59,7 @@ def test_device_hierarchy_uses_the_single_entry_registry_contract() -> None:
     assert "parent_device_id=parent_device.id" in setup
     assert "parent_device_id: str" in runtime
     assert "via_device_id=parent_device_id" in entity
-    assert "via_device_id=runtime.parent_device_id" in alarm
+    assert "network_device(network, identity, runtime.parent_device_id)" in alarm
     assert "via_device=" not in entity + alarm
     assert 'return {"network_id": self.network_id}' in alarm
 

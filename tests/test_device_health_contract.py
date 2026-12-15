@@ -33,7 +33,7 @@ def test_entities_keep_existing_keys_and_add_new_ones() -> None:
         assert key in health and name in health
     assert "BinarySensorDeviceClass.PROBLEM" in health
     entity = read("entity.py")
-    assert 'f"vistoda-{serial}-{suffix}"' in entity
+    assert 'f"vistoda-{identity.key}-{suffix}"' in entity
     assert 'network.get("has_sync_module")' in entity
 
 

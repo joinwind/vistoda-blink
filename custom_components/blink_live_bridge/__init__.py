@@ -5,12 +5,12 @@ from typing import Any
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.typing import ConfigType
 
-from .camera_identity import in_use, resolve_identities
 from .client import EngineClient, EngineError
 from .const import (
     CONF_TOKEN,
@@ -20,6 +20,16 @@ from .const import (
     LEGACY_PARENT_IDENTIFIER,
     PARENT_IDENTIFIER,
     PLATFORMS,
+)
+from .device_identity import (
+    CAMERA,
+    NETWORK,
+    DeviceIdentity,
+    claimed_keys,
+    identity_keys,
+    in_use,
+    migrated_unique_id,
+    resolve_identities,
 )
 from .http import register_views
 from .motion import BlinkMotionCoordinator
@@ -86,6 +96,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         storage = BlinkStorageCoordinator(hass, client)
         await storage.async_refresh()
     parent_device = _parent_device(hass, entry)
+    cameras, networks = _identities(hass, entry, coordinator.data)
     data[entry.entry_id] = BridgeRuntime(
         client=client,
         coordinator=coordinator,
@@ -93,13 +104,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         parent_device_id=parent_device.id,
         motion=motion,
         storage=storage,
-        camera_identities=resolve_identities(
-            coordinator.data.get("cameras", []),
-            dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id),
-            _reserved_keys(coordinator.data),
-        ),
+        camera_identities=cameras,
+        network_identities=networks,
     )
     data["runtime"] = data[entry.entry_id]
+    await _migrate_unique_ids(hass, entry, cameras, networks)
     if not data.get("views_registered"):
         register_views(hass)
         data["views_registered"] = True
@@ -143,12 +152,42 @@ def _parent_device(hass: HomeAssistant, entry: ConfigEntry) -> dr.DeviceEntry:
     )
 
 
-def _reserved_keys(state: dict[str, Any]) -> set[str]:
-    """Device keys of the adapter and the networks (see BlinkNetworkEntity)."""
-    networks = state.get("networks", [])
-    return {PARENT_IDENTIFIER[1]} | {
-        str(network.get("serial") or f"network-{network['id']}") for network in networks
-    }
+def _identities(
+    hass: HomeAssistant, entry: ConfigEntry, state: dict[str, Any]
+) -> tuple[dict[str, DeviceIdentity], dict[str, DeviceIdentity]]:
+    """Resolve networks, then cameras, against this entry's devices."""
+    devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+    cameras = state.get("cameras", [])
+    adapter = {PARENT_IDENTIFIER[1]}
+    networks = resolve_identities(
+        state.get("networks", []), devices, adapter | claimed_keys(cameras, CAMERA), NETWORK
+    )
+    reserved = adapter | identity_keys(networks.values())
+    return resolve_identities(cameras, devices, reserved, CAMERA), networks
+
+
+async def _migrate_unique_ids(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    cameras: dict[str, DeviceIdentity],
+    networks: dict[str, DeviceIdentity],
+) -> None:
+    """Rename entities born under an alias once their serial is known."""
+    plans = ((CAMERA, cameras.values()), (NETWORK, networks.values()))
+    if not any(identity.migrate_from for _kind, items in plans for identity in items):
+        return
+    registry = er.async_get(hass)
+
+    @callback
+    def migrate(entity: er.RegistryEntry) -> dict[str, Any] | None:
+        for kind, identities in plans:
+            new = migrated_unique_id(entity.unique_id, identities, kind)
+            # Never collide with an entity that already has the serial form.
+            if new and registry.async_get_entity_id(entity.domain, DOMAIN, new) is None:
+                return {"new_unique_id": new}
+        return None
+
+    await er.async_migrate_entries(hass, entry.entry_id, migrate)
 
 
 async def async_remove_config_entry_device(
@@ -158,12 +197,7 @@ async def async_remove_config_entry_device(
     runtime = hass.data.get(DOMAIN, {}).get(entry.entry_id)
     if runtime is None:
         return False
-    # Identities the entities were built with, plus any camera discovered since.
-    identities = [
-        *runtime.camera_identities.values(),
-        *(runtime.camera_identity(camera) for camera in runtime.cameras),
-    ]
-    return not in_use(device, identities, _reserved_keys(runtime.coordinator.data))
+    return not in_use(device, runtime.identities(), {PARENT_IDENTIFIER[1]})
 
 
 async def _status_or_retry(client: EngineClient) -> dict[str, object]:
