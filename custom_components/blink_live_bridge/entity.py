@@ -6,6 +6,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpdateCoordinator
 
+from .camera_identity import CameraIdentity
 from .const import DOMAIN
 from .runtime import BlinkCoordinator, BridgeRuntime
 
@@ -19,8 +20,10 @@ class BlinkCameraEntity(CoordinatorEntity[BlinkCoordinator]):
         super().__init__(runtime.coordinator)
         self.runtime = runtime
         self.alias = camera["alias"]
-        self._attr_unique_id = f"{identity(camera)}-{suffix}"
-        self._attr_device_info = camera_device(camera, runtime.parent_device_id)
+        identity = runtime.camera_identity(camera)
+        # Serial-based for every camera ever seen with one, even if Blink omits it now.
+        self._attr_unique_id = f"{identity.key}-{suffix}"
+        self._attr_device_info = camera_device(camera, identity, runtime.parent_device_id)
 
     @property
     def camera(self) -> dict[str, Any]:
@@ -29,17 +32,13 @@ class BlinkCameraEntity(CoordinatorEntity[BlinkCoordinator]):
         )
 
 
-def identity(camera: dict[str, Any]) -> str:
-    """Prefer the physical serial while tolerating incomplete devices."""
-    return str(camera.get("serial") or f"camera-{camera['id']}")
-
-
-def camera_device(camera: dict[str, Any], parent_device_id: str) -> DeviceInfo:
+def camera_device(
+    camera: dict[str, Any], identity: CameraIdentity, parent_device_id: str
+) -> DeviceInfo:
     """Expose official-equivalent camera metadata under Vistoda's domain."""
-    serial = identity(camera)
     return DeviceInfo(
-        identifiers={(DOMAIN, serial)},
-        serial_number=camera.get("serial"),
+        identifiers=set(identity.identifiers),
+        serial_number=identity.serial,
         sw_version=camera.get("firmware"),
         name=camera["name"],
         manufacturer="Blink",

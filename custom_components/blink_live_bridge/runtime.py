@@ -10,6 +10,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
+from .camera_identity import CameraIdentity, resolve_identity
 from .client import EngineClient, EngineError
 from .const import DEFAULT_SCAN_INTERVAL, DOMAIN
 from .motion import BlinkMotionCoordinator
@@ -75,10 +76,17 @@ class BridgeRuntime:
     # Per-camera secrets accepted only by that camera's live route; they live
     # as long as the entity and its Home Assistant stream worker.
     stream_tokens: dict[str, str] = field(default_factory=dict)
+    # Resolved at setup against the device registry, keyed by str(camera id).
+    camera_identities: dict[str, CameraIdentity] = field(default_factory=dict)
 
     @property
     def cameras(self) -> list[dict[str, Any]]:
         return self.coordinator.data.get("cameras", [])
+
+    def camera_identity(self, camera: dict[str, Any]) -> CameraIdentity:
+        """The setup-time identity; cameras that appeared later resolve alone."""
+        known = self.camera_identities.get(str(camera["id"]))
+        return known or resolve_identity(camera, [], set())
 
     @property
     def networks(self) -> list[dict[str, Any]]:

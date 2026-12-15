@@ -1,5 +1,7 @@
 """Standalone Vistoda Blink setup with stable Home Assistant contracts."""
 
+from typing import Any
+
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigEntry
@@ -8,6 +10,7 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.typing import ConfigType
 
+from .camera_identity import in_use, resolve_identities
 from .client import EngineClient, EngineError
 from .const import (
     CONF_TOKEN,
@@ -90,6 +93,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         parent_device_id=parent_device.id,
         motion=motion,
         storage=storage,
+        camera_identities=resolve_identities(
+            coordinator.data.get("cameras", []),
+            dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id),
+            _reserved_keys(coordinator.data),
+        ),
     )
     data["runtime"] = data[entry.entry_id]
     if not data.get("views_registered"):
@@ -133,6 +141,29 @@ def _parent_device(hass: HomeAssistant, entry: ConfigEntry) -> dr.DeviceEntry:
         model="Local Home Assistant adapter",
         name="Vistoda · BLINK Live",
     )
+
+
+def _reserved_keys(state: dict[str, Any]) -> set[str]:
+    """Device keys of the adapter and the networks (see BlinkNetworkEntity)."""
+    networks = state.get("networks", [])
+    return {PARENT_IDENTIFIER[1]} | {
+        str(network.get("serial") or f"network-{network['id']}") for network in networks
+    }
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, entry: ConfigEntry, device: dr.DeviceEntry
+) -> bool:
+    """Allow deleting only stale devices, such as an orphan ``camera-{id}`` device."""
+    runtime = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+    if runtime is None:
+        return False
+    # Identities the entities were built with, plus any camera discovered since.
+    identities = [
+        *runtime.camera_identities.values(),
+        *(runtime.camera_identity(camera) for camera in runtime.cameras),
+    ]
+    return not in_use(device, identities, _reserved_keys(runtime.coordinator.data))
 
 
 async def _status_or_retry(client: EngineClient) -> dict[str, object]:
