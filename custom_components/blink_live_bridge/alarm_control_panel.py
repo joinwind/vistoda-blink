@@ -9,12 +9,12 @@ from homeassistant.components.alarm_control_panel import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .command_errors import blink_command
 from .const import DOMAIN
+from .entity import network_device
 from .runtime import BlinkCoordinator, BridgeRuntime
 
 
@@ -39,16 +39,9 @@ class BlinkAlarm(CoordinatorEntity[BlinkCoordinator], AlarmControlPanelEntity):
         super().__init__(runtime.coordinator)
         self.runtime = runtime
         self.network_id = network["id"]
-        serial = network.get("serial") or f"network-{self.network_id}"
-        self._attr_unique_id = f"vistoda-{serial}"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, serial)},
-            serial_number=network.get("serial"),
-            sw_version=network.get("firmware"),
-            name=network["name"],
-            manufacturer="Blink",
-            via_device_id=runtime.parent_device_id,
-        )
+        identity = runtime.network_identity(network)
+        self._attr_unique_id = f"vistoda-{identity.key}"
+        self._attr_device_info = network_device(network, identity, runtime.parent_device_id)
 
     @property
     def network(self) -> dict[str, Any]:

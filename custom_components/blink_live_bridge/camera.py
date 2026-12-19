@@ -16,7 +16,7 @@ from .auth import STREAM_TOKEN_PARAM
 from .client import EngineError
 from .command_errors import blink_command
 from .const import API_PREFIX, DOMAIN
-from .entity import BlinkCameraEntity, camera_device, identity
+from .entity import BlinkCameraEntity
 from .new_cameras import new_cameras
 from .runtime import BridgeRuntime
 
@@ -54,8 +54,6 @@ class BlinkLiveCamera(BlinkCameraEntity, Camera):
         self._thumbnail_url = camera.get("thumbnail_url")
         self._attr_name = f"{camera['name']} Live"
         self._attr_suggested_object_id = f"{camera['alias']}_live"
-        self._attr_unique_id = f"{identity(camera)}-live-camera"
-        self._attr_device_info = camera_device(camera, runtime.parent_device_id)
 
     @property
     @override

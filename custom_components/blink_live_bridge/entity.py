@@ -6,8 +6,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpdateCoordinator
 
-from .const import DOMAIN
-from .new_cameras import identity
+from .device_identity import DeviceIdentity
 from .runtime import BlinkCoordinator, BridgeRuntime
 
 
@@ -20,8 +19,10 @@ class BlinkCameraEntity(CoordinatorEntity[BlinkCoordinator]):
         super().__init__(runtime.coordinator)
         self.runtime = runtime
         self.alias = camera["alias"]
-        self._attr_unique_id = f"{identity(camera)}-{suffix}"
-        self._attr_device_info = camera_device(camera, runtime.parent_device_id)
+        identity = runtime.camera_identity(camera)
+        # Serial-based for every camera ever seen with one, even if Blink omits it now.
+        self._attr_unique_id = f"{identity.key}-{suffix}"
+        self._attr_device_info = camera_device(camera, identity, runtime.parent_device_id)
 
     @property
     def camera(self) -> dict[str, Any]:
@@ -30,12 +31,27 @@ class BlinkCameraEntity(CoordinatorEntity[BlinkCoordinator]):
         )
 
 
-def camera_device(camera: dict[str, Any], parent_device_id: str) -> DeviceInfo:
-    """Expose official-equivalent camera metadata under Vistoda's domain."""
-    serial = identity(camera)
+def network_device(
+    network: dict[str, Any], identity: DeviceIdentity, parent_device_id: str
+) -> DeviceInfo:
+    """The network device shared by the alarm panel and the health entities."""
     return DeviceInfo(
-        identifiers={(DOMAIN, serial)},
-        serial_number=camera.get("serial"),
+        identifiers=set(identity.identifiers),
+        serial_number=identity.serial,
+        sw_version=network.get("firmware"),
+        name=network["name"],
+        manufacturer="Blink",
+        via_device_id=parent_device_id,
+    )
+
+
+def camera_device(
+    camera: dict[str, Any], identity: DeviceIdentity, parent_device_id: str
+) -> DeviceInfo:
+    """Expose official-equivalent camera metadata under Vistoda's domain."""
+    return DeviceInfo(
+        identifiers=set(identity.identifiers),
+        serial_number=identity.serial,
         sw_version=camera.get("firmware"),
         name=camera["name"],
         manufacturer="Blink",
@@ -60,17 +76,10 @@ class BlinkNetworkEntity(CoordinatorEntity[DataUpdateCoordinator[Any]]):
         super().__init__(coordinator)
         self.runtime = runtime
         self.network_id = network["id"]
-        serial = network.get("serial") or f"network-{self.network_id}"
-        # The alarm panel owns ``vistoda-{serial}``; health entities append a key.
-        self._attr_unique_id = f"vistoda-{serial}-{suffix}"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, serial)},
-            serial_number=network.get("serial"),
-            sw_version=network.get("firmware"),
-            name=network["name"],
-            manufacturer="Blink",
-            via_device_id=runtime.parent_device_id,
-        )
+        identity = runtime.network_identity(network)
+        # The alarm panel owns ``vistoda-{key}``; health entities append a key.
+        self._attr_unique_id = f"vistoda-{identity.key}-{suffix}"
+        self._attr_device_info = network_device(network, identity, runtime.parent_device_id)
 
     @property
     def network(self) -> dict[str, Any]:
